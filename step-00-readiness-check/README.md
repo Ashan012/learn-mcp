@@ -1,5 +1,7 @@
 # Step 00: Are You Ready? Readiness Check
 
+Done, finally step00 is completed
+
 Before you build anything, check that you have the seven skills every later step assumes: Git and GitHub, the terminal, reading TypeScript, HTTP and JSON, SQL basics, keeping secrets safe, and working with Claude in a Claude project. This is a self-check, not a module. Each skill has a short test. If you pass a test, skip its reading. If you don't, it sends you to the exact sections of [The AI Agent Factory](https://agentfactory.panaversity.org/) that teach it, and to an outside reference only where the book doesn't cover the topic. Study them, then take the test again. You finish by setting up your fork and recording your results, so even this step ends with something you did, not just something you read.
 
 > 🏬 **Stockroom's ask:** Stockroom, the client you work for in this bootcamp (see [Your client: Stockroom](../README.md#your-client-stockroom)), gives every new engineer a day to set up and prove they can work in its repo before handing over the first ticket. This step is that day.
@@ -275,11 +277,11 @@ Create step-00-readiness-check/NOTES.md (leave README.md alone, because it belon
 
 Step 00 isn't graded and needs no screenshots. Before you start Step 01, make sure that:
 
-- [ ] Your fork exists, is cloned with GitHub Desktop, and is added, with your GitHub fork, to a Claude project whose instructions say never to commit or push
-- [ ] `node` (version 24 or later), `npm`, `git` and `npx wrangler` all print a version
-- [ ] You passed all seven checks, or read the lessons for the ones you didn't and passed them on a second try
-- [ ] **[Reflection](../docs/take-charge-of-your-own-learning.md#after-each-step-reflect):** `NOTES.md` ends with three lines in your own words: what you learned, what was hard and how you got past it, and what you will learn next on your own
-- [ ] `step-00-readiness-check/NOTES.md` is committed in GitHub Desktop and pushed to your fork, with the tag `step-00-done`
+- [🗸] Your fork exists, is cloned with GitHub Desktop, and is added, with your GitHub fork, to a Claude project whose instructions say never to commit or push
+- [🗸] `node` (version 24 or later), `npm`, `git` and `npx wrangler` all print a version
+- [🗸] You passed all seven checks, or read the lessons for the ones you didn't and passed them on a second try
+- [🗸] **[Reflection](../docs/take-charge-of-your-own-learning.md#after-each-step-reflect):** `NOTES.md` ends with three lines in your own words: what you learned, what was hard and how you got past it, and what you will learn next on your own
+- [🗸] `step-00-readiness-check/NOTES.md` is committed in GitHub Desktop and pushed to your fork, with the tag `step-00-done`
 
 ## References
 
