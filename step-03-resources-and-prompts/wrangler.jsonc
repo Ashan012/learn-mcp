@@ -1,0 +1,16 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "learn-mcp-step-03",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-12",
+	"observability": {
+		"enabled": true
+	},
+	"kv_namespaces": [
+		{
+			// Its own namespace, never step 02's: each step keeps working while it is graded.
+			"binding": "NOTES",
+			"id": "ae75aece75e3467598f19b860f24afd5"
+		}
+	]
+}
