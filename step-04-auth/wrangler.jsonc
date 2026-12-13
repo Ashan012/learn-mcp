@@ -1,0 +1,24 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "learn-mcp-step-04",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-13",
+	"observability": {
+		"enabled": true
+	},
+	"kv_namespaces": [
+		{
+			// Its own namespace, never step 03's: each step keeps working while it is graded.
+			"binding": "NOTES",
+			"id": "9f884d9ac94f4e7888c96e63641e072b"
+		}
+	],
+	"d1_databases": [
+		{
+			// Better Auth's own database: users, sessions and OAuth client records.
+			"binding": "AUTH_DB",
+			"database_name": "learn-mcp-step-04-auth",
+			"database_id": "286b865f-0e44-4818-af45-a6fa585751a0"
+		}
+	]
+}
