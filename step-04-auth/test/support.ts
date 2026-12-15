@@ -44,7 +44,7 @@ export async function seedMembership(
     env.AUTH_DB.prepare(
       `INSERT OR REPLACE INTO member (id, organizationId, userId, role, createdAt)
        VALUES (?, ?, ?, ?, ?)`,
-    ).bind(`member-${userId}`, orgId, userId, role, now),
+    ).bind(`member-${userId}-${orgId}`, orgId, userId, role, now),
   ]);
 }
 

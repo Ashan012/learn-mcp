@@ -36,6 +36,8 @@ const noteSummarySchema = z.object({
 // keeps resources/list inside a model's context.
 const MAX_RESOURCES = 100;
 
+const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
 const resourceUri = (id: string) => `note://${id}`;
 
 function previewOf(text: string): string {
@@ -369,6 +371,80 @@ export function createServer(notify: ServerNotifier, authInfo?: AuthInfo): McpSe
       return {
         content: [{ type: "text", text }],
         structuredContent: { members },
+      };
+    },
+  );
+
+  server.registerTool(
+    "invite_company_member",
+    {
+      title: "Invite a company member",
+      description:
+        "Invite a person to the signed-in user's company with the role admin or member. Only a company admin can call it. Returns an invite code that the invited person enters on the Choose a company page after signing in with the invited email.",
+      inputSchema: z.object({
+        email: z
+          .string()
+          .trim()
+          .min(3)
+          .max(254)
+          .email()
+          .describe("Email address of the person to invite."),
+        role: z
+          .enum(["admin", "member"])
+          .default("member")
+          .describe("The role they will have in the company. Defaults to member."),
+      }),
+      outputSchema: z.object({
+        invitationId: z.string().describe("Share this as the invite code."),
+        email: z.string(),
+        role: z.string(),
+        expiresAt: z.string().describe("When the invite code stops working, in ISO 8601."),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ email, role }) => {
+      const gate = await callerOrDeny();
+      if (!gate.ok) return gate.result;
+
+      if (gate.caller.role !== "admin") {
+        return deny(
+          "Only a company admin can invite new members. Ask your admin, or use list_notes for your own notes.",
+        ).result;
+      }
+
+      const invitedEmail = email.toLowerCase();
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + INVITE_TTL_MS).toISOString();
+      const invitationId = crypto.randomUUID();
+
+      await env.AUTH_DB.prepare(
+        `INSERT INTO invitation (id, organizationId, email, role, status, expiresAt, createdAt, inviterId)
+         VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)`,
+      )
+        .bind(
+          invitationId,
+          gate.caller.orgId,
+          invitedEmail,
+          role,
+          expiresAt,
+          now.toISOString(),
+          gate.caller.userId,
+        )
+        .run();
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Invited ${invitedEmail} as ${role}. Share this invite code: ${invitationId}. They sign in with that email and enter the code on the Choose a company page. The code expires ${expiresAt}.`,
+          },
+        ],
+        structuredContent: { invitationId, email: invitedEmail, role, expiresAt },
       };
     },
   );

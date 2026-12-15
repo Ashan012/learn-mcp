@@ -103,6 +103,145 @@ export function signInPage(): Response {
 </html>`);
 }
 
+export function selectCompanyPage(): Response {
+  return html(`<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choose a company · Stockroom notes</title>
+<style>${PAGE_CSS}
+  fieldset { border: 0; padding: 0; margin: 0; }
+  .choice { display: flex; gap: 0.5rem; align-items: center; padding: 0.5rem 0; }
+  .choice input { width: auto; }
+  hr { margin: 1.5rem 0; border: 0; border-top: 1px solid GrayText; }
+  h2 { font-size: 1rem; margin: 0 0 0.5rem; }
+</style>
+<main>
+  <h1>Choose a company</h1>
+  <p class="hint">Pick the company this connection acts for. Your role in that
+  company decides what you can do.</p>
+  <form id="pick-form">
+    <fieldset id="choices"><p class="hint">Loading your companies…</p></fieldset>
+    <p class="error" id="error"></p>
+    <div class="actions">
+      <button class="primary" id="continue" type="submit" disabled>Continue</button>
+    </div>
+  </form>
+  <hr>
+  <h2>Have an invite code?</h2>
+  <form id="invite-form">
+    <label for="invite">Invite code</label>
+    <input id="invite" required autocomplete="off">
+    <div class="actions">
+      <button type="submit">Join company</button>
+    </div>
+  </form>
+</main>
+<script>
+  const errorBox = document.getElementById("error");
+  const choices = document.getElementById("choices");
+  const continueButton = document.getElementById("continue");
+
+  async function readJson(response) {
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.message || data.error || "That did not work.");
+    }
+    return data;
+  }
+
+  async function loadCompanies() {
+    const response = await fetch("/select-company/memberships", {
+      credentials: "same-origin",
+    });
+    const data = await readJson(response);
+    choices.replaceChildren();
+    for (const membership of data.memberships) {
+      const label = document.createElement("label");
+      label.className = "choice";
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = "company";
+      input.value = membership.organizationId;
+      if (membership.organizationId === data.activeOrganizationId) {
+        input.checked = true;
+      }
+      const text = document.createElement("span");
+      text.textContent = membership.name + " (" + membership.role + ")";
+      label.append(input, text);
+      choices.append(label);
+    }
+    if (data.memberships.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "hint";
+      empty.textContent = "You are not in any company yet. Use an invite code below.";
+      choices.append(empty);
+    }
+    continueButton.disabled = choices.querySelector("input:checked") === null;
+  }
+
+  choices.addEventListener("change", () => {
+    continueButton.disabled = choices.querySelector("input:checked") === null;
+  });
+
+  document.getElementById("pick-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    errorBox.textContent = "";
+    const selected = choices.querySelector("input:checked");
+    if (!selected) return;
+    continueButton.disabled = true;
+    try {
+      const setActive = await fetch("/api/auth/organization/set-active", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ organizationId: selected.value }),
+      });
+      await readJson(setActive);
+      const continued = await fetch("/api/auth/oauth2/continue", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          postLogin: true,
+          oauth_query: location.search.slice(1),
+        }),
+      });
+      const data = await readJson(continued);
+      location.assign(data.url);
+    } catch (error) {
+      errorBox.textContent = error.message;
+      continueButton.disabled = false;
+    }
+  });
+
+  document.getElementById("invite-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    errorBox.textContent = "";
+    const code = document.getElementById("invite").value.trim();
+    if (!code) return;
+    try {
+      const response = await fetch("/api/auth/organization/accept-invitation", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ invitationId: code }),
+      });
+      await readJson(response);
+      document.getElementById("invite").value = "";
+      await loadCompanies();
+    } catch (error) {
+      errorBox.textContent = error.message;
+    }
+  });
+
+  loadCompanies().catch((error) => {
+    errorBox.textContent = error.message;
+  });
+</script>
+</html>`);
+}
+
 export function consentPage(): Response {
   return html(`<!doctype html>
 <html lang="en">

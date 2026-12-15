@@ -2,7 +2,8 @@ import type { AuthInfo } from "@modelcontextprotocol/server";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler } from "agents/mcp/server";
 import { createAuth, mcpResourceUrl } from "./auth";
-import { consentPage, signInPage } from "./pages";
+import { activeOrganizationIdOf, listMemberships } from "./company";
+import { consentPage, selectCompanyPage, signInPage } from "./pages";
 import { createServer } from "./server";
 
 // Created once when the Worker starts. It holds no request data: every call
@@ -52,6 +53,34 @@ function authInfoFrom(
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
+
+    // Static pages and unknown paths never touch auth. Building Better Auth
+    // starts its database setup in the background, and a request that returns
+    // without awaiting it can leave that setup pending for the isolate's life.
+    if (pathname === "/sign-in") return signInPage();
+    if (pathname === "/select-company") return selectCompanyPage();
+    if (pathname === "/consent") return consentPage();
+
+    if (pathname === "/") {
+      return new Response(LANDING_PAGE, {
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      });
+    }
+
+    const needsAuth =
+      pathname === "/mcp" ||
+      pathname === "/select-company/memberships" ||
+      pathname === "/api/auth" ||
+      pathname.startsWith("/api/auth/") ||
+      pathname.startsWith("/.well-known/");
+
+    if (!needsAuth) {
+      return new Response("Not found. The MCP endpoint is /mcp.\n", {
+        status: 404,
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      });
+    }
+
     const auth = createAuth(env);
     const resource = mcpResourceUrl(env);
 
@@ -66,29 +95,36 @@ export default {
       )(request);
     }
 
+    if (pathname === "/select-company/memberships") {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) {
+        return new Response(JSON.stringify({ error: "Not signed in." }), {
+          status: 401,
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": "no-store",
+          },
+        });
+      }
+      const memberships = await listMemberships(env.AUTH_DB, session.user.id);
+      return new Response(
+        JSON.stringify({
+          email: session.user.email,
+          memberships,
+          activeOrganizationId: activeOrganizationIdOf(session.session) ?? null,
+        }),
+        {
+          headers: {
+            "content-type": "application/json; charset=utf-8",
+            "cache-control": "no-store",
+          },
+        },
+      );
+    }
+
     // Better Auth serves sign-in, the OAuth endpoints and the discovery
     // documents. MCP clients look for the discovery documents at the root,
     // so those paths come here too.
-    if (
-      pathname === "/api/auth" ||
-      pathname.startsWith("/api/auth/") ||
-      pathname.startsWith("/.well-known/")
-    ) {
-      return auth.handler(request);
-    }
-
-    if (pathname === "/sign-in") return signInPage();
-    if (pathname === "/consent") return consentPage();
-
-    if (pathname === "/") {
-      return new Response(LANDING_PAGE, {
-        headers: { "content-type": "text/plain; charset=utf-8" },
-      });
-    }
-
-    return new Response("Not found. The MCP endpoint is /mcp.\n", {
-      status: 404,
-      headers: { "content-type": "text/plain; charset=utf-8" },
-    });
+    return auth.handler(request);
   },
 } satisfies ExportedHandler<Env>;
