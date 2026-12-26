@@ -1,0 +1,66 @@
+import { existsSync } from "node:fs";
+import { dirname, extname, resolve } from "node:path";
+import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { defineConfig, type Plugin } from "vitest/config";
+
+// pg is CommonJS and loads its own files with extensionless require() calls
+// such as require('./client'). Vite's module runner (used inside the Workers
+// test runtime) does not add the .js extension, so resolve it here.
+function pgRequireExtensions(): Plugin {
+  return {
+    name: "pg-require-extensions",
+    enforce: "pre",
+    resolveId(source, importer) {
+      if (!importer || !source.startsWith(".") || extname(source) !== "") return null;
+      const cleanImporter = (importer.replace(/^\0/, "").split("?")[0] ?? "")
+        .replace(/^\/([A-Za-z]:)/, "$1")
+        .replace(/%20/g, " ");
+      if (!cleanImporter.includes("node_modules")) return null;
+      const candidate = resolve(dirname(cleanImporter), `${source}.js`);
+      return existsSync(candidate) ? candidate.replace(/\\/g, "/") : null;
+    },
+  };
+}
+
+export default defineConfig(async () => {
+  // The auth schema is a real D1 migration, so tests start from the same
+  // tables the deployed Worker has. The array is handed to the test runtime
+  // as a binding and applied once in test/apply-migrations.ts.
+  const migrations = await readD1Migrations("./migrations");
+
+  return {
+    // pg calls require('crypto') and friends; the Workers runtime provides
+    // them as node: builtins, so point the bare names there.
+    resolve: {
+      alias: {
+        crypto: "node:crypto",
+        util: "node:util",
+        net: "node:net",
+        tls: "node:tls",
+        events: "node:events",
+        stream: "node:stream",
+        buffer: "node:buffer",
+        url: "node:url",
+        os: "node:os",
+        path: "node:path",
+        dns: "node:dns",
+        fs: "node:fs",
+        string_decoder: "node:string_decoder",
+        perf_hooks: "node:perf_hooks",
+      },
+    },
+    plugins: [
+      pgRequireExtensions(),
+      cloudflareTest({
+        config: true,
+        miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
+      }),
+    ],
+    test: {
+      // The first request builds the Worker bundle in a cold runtime, which can
+      // take longer than the 5s default and arrives as a timeout, not an error.
+      testTimeout: 15_000,
+      setupFiles: ["./test/apply-migrations.ts"],
+    },
+  };
+});
