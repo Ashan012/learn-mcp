@@ -7,8 +7,16 @@ import {
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { compareDesigns } from "./compare";
-import { withNeon } from "./db";
+import { errorCode, forTenant } from "./db";
 import { QUESTIONS, questionNameSchema, type QuestionName } from "./questions";
+import {
+  createOrder,
+  decodeOrderCursor,
+  listOrders,
+  OrderInputError,
+  salesSummary,
+  type OrderCursor,
+} from "./sales";
 import { describeSchema } from "./schema";
 import { callerFrom, type Caller } from "./tenant";
 
@@ -27,13 +35,20 @@ function formatRows(rows: Array<Record<string, string | number>>): string {
     .join("\n");
 }
 
-function databaseError(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error);
+/**
+ * Turns any database failure into a safe tool reply (book lesson 19.10): the
+ * model gets a short, generic message, and the log gets only the Postgres
+ * error code. Error messages and details can repeat row values (a duplicate
+ * key error, for example, names the values that clashed), so neither is ever
+ * returned or logged.
+ */
+export function databaseError(error: unknown) {
+  console.error(`Sales database error (code ${errorCode(error)})`);
   return {
     content: [
       {
         type: "text" as const,
-        text: `The sales database could not be reached: ${message}. Try again in a moment.`,
+        text: "The sales database could not complete this request. Try again in a moment.",
       },
     ],
     isError: true as const,
@@ -242,8 +257,11 @@ export function createServer(authInfo?: AuthInfo): McpServer {
       },
     },
     async () => {
+      const gate = await callerOrDeny();
+      if (!gate.ok) return gate.result;
+
       try {
-        const schema = await withNeon((client) => describeSchema(client));
+        const schema = await forTenant(gate.caller, (client) => describeSchema(client));
         const text = schema.tables
           .map((table) => {
             const columns = table.columns
@@ -315,7 +333,7 @@ export function createServer(authInfo?: AuthInfo): McpServer {
 
       const def = QUESTIONS[question as QuestionName];
       try {
-        const rows = await withNeon(async (client) => {
+        const rows = await forTenant(gate.caller, async (client) => {
           const params = def.usesLimit
             ? [gate.caller.orgId, limit]
             : [gate.caller.orgId];
@@ -333,6 +351,292 @@ export function createServer(authInfo?: AuthInfo): McpServer {
           structuredContent: { question, rows, summary },
         };
       } catch (error) {
+        return databaseError(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_orders",
+    {
+      title: "List orders",
+      description:
+        "List the signed-in user's company orders, newest first, one row per order with a short summary (customer, item count, units and total). Filter by order date range, customer (name or email, partial match) or product (partial match). Returns one page at a time: when hasMore is true, call again with nextCursor as cursor to get the next page. Use this instead of asking for every order at once; for totals use get_sales_summary.",
+      inputSchema: z.object({
+        from: z.iso
+          .date()
+          .optional()
+          .describe("Start of the order date range, inclusive, as YYYY-MM-DD."),
+        to: z.iso
+          .date()
+          .optional()
+          .describe("End of the order date range, inclusive, as YYYY-MM-DD."),
+        customer: z
+          .string()
+          .trim()
+          .min(1)
+          .max(100)
+          .optional()
+          .describe("Customer name or email to filter by, partial and case-insensitive."),
+        product: z
+          .string()
+          .trim()
+          .min(1)
+          .max(100)
+          .optional()
+          .describe(
+            "Product name to filter by, partial and case-insensitive. Returns only orders that include a matching product.",
+          ),
+        cursor: z
+          .string()
+          .trim()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe("Opaque cursor from a previous list_orders reply. Omit it for the first page."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .default(20)
+          .describe("How many orders to return per page (1 to 50, default 20)."),
+      }),
+      outputSchema: z.object({
+        orders: z.array(
+          z.object({
+            order_id: z.number(),
+            order_date: z.string().describe("Order date as YYYY-MM-DD."),
+            customer: z.string(),
+            customer_email: z.string(),
+            items: z.number().describe("Number of different products on the order."),
+            units: z.number().describe("Total quantity of units on the order."),
+            total: z.number().describe("Order value: sum of quantity times unit price."),
+          }),
+        ),
+        nextCursor: z
+          .string()
+          .nullable()
+          .describe("Pass this as cursor to get the next page, or null when this is the last page."),
+        hasMore: z.boolean().describe("True when older orders exist after this page."),
+      }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ from, to, customer, product, cursor, limit }) => {
+      const gate = await callerOrDeny();
+      if (!gate.ok) return gate.result;
+
+      if (from && to && from > to) {
+        return deny(
+          `The start date (${from}) is after the end date (${to}). Swap the dates or fix them and try again.`,
+        ).result;
+      }
+
+      let decoded: OrderCursor | undefined;
+      if (cursor) {
+        const parsed = decodeOrderCursor(cursor);
+        if (!parsed) {
+          return deny(
+            "That cursor is not valid. Call list_orders without a cursor to start again from the first page.",
+          ).result;
+        }
+        decoded = parsed;
+      }
+
+      try {
+        const page = await forTenant(gate.caller, (client) =>
+          listOrders(client, gate.caller.orgId, {
+            from,
+            to,
+            customer,
+            product,
+            cursor: decoded,
+            limit,
+          }),
+        );
+
+        const lines =
+          page.orders.length === 0
+            ? ["No orders match these filters."]
+            : [
+                `${page.orders.length} order(s), newest first:`,
+                ...page.orders.map(
+                  (order) =>
+                    `- #${order.order_id} ${order.order_date} ${order.customer} <${order.customer_email}>: ${order.items} item(s), ${order.units} unit(s), total ${order.total}`,
+                ),
+                page.hasMore
+                  ? `More orders exist. Pass cursor "${page.nextCursor}" to get the next page.`
+                  : "That is the last page.",
+              ];
+
+        return {
+          content: [{ type: "text", text: lines.join("\n") }],
+          structuredContent: page,
+        };
+      } catch (error) {
+        return databaseError(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_sales_summary",
+    {
+      title: "Get a sales summary",
+      description:
+        "Return sales totals for the signed-in user's company grouped by month, product or customer. Month totals cover every month of the year, oldest first. Product totals are ranked by revenue with units sold, and customer totals by revenue with order counts; limit sets how many rows come back for those two. The numbers match answer_business_question because both use the same reviewed queries. Read-only summary, not a list of orders.",
+      inputSchema: z.object({
+        groupBy: z
+          .enum(["month", "product", "customer"])
+          .describe("What to total by: each month, each product or each customer."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(25)
+          .default(10)
+          .describe(
+            "How many rows to return for product and customer summaries (1 to 25, default 10). Ignored for month, which returns every month.",
+          ),
+      }),
+      outputSchema: z.object({
+        groupBy: z.enum(["month", "product", "customer"]),
+        rows: z.array(rowSchema).describe("The summary rows, highest revenue first except month."),
+        summary: z.string().describe("A short human-readable summary of the rows."),
+      }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ groupBy, limit }) => {
+      const gate = await callerOrDeny();
+      if (!gate.ok) return gate.result;
+
+      try {
+        const rows = await forTenant(gate.caller, (client) =>
+          salesSummary(client, gate.caller.orgId, groupBy, limit),
+        );
+        const summary = `Sales totals by ${groupBy} for the signed-in user's company (${rows.length} row(s)):\n${formatRows(rows)}`;
+
+        return {
+          content: [{ type: "text", text: summary }],
+          structuredContent: { groupBy, rows, summary },
+        };
+      } catch (error) {
+        return databaseError(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "create_order",
+    {
+      title: "Create an order",
+      description:
+        "Record a new sales order for the signed-in user's company. Saves the order and all of its lines together: if anything is wrong, nothing is saved. The order number is assigned automatically, and each line's unit price is copied from the product's current list price at the time of sale. This writes a real row every time it is called, so a retry creates a second order; confirm the customer and products with the user first. Use get_sales_summary to find valid product names and list_orders to find customer emails.",
+      inputSchema: z.object({
+        orderDate: z.iso
+          .date()
+          .describe("Order date as YYYY-MM-DD. Use the date the user asked for."),
+        customerEmail: z
+          .string()
+          .trim()
+          .min(3)
+          .max(254)
+          .email()
+          .describe("Email address of an existing customer of this company."),
+        items: z
+          .array(
+            z.object({
+              productName: z
+                .string()
+                .trim()
+                .min(1)
+                .max(200)
+                .describe("Name of an existing product of this company, as returned by get_sales_summary."),
+              quantity: z
+                .number()
+                .int()
+                .min(1)
+                .max(10000)
+                .describe("Number of units ordered, a whole number from 1 to 10000."),
+            }),
+          )
+          .min(1)
+          .max(50)
+          .describe("Order lines: at least one, at most 50, each product listed once."),
+      }),
+      outputSchema: z.object({
+        orderId: z.number().describe("The new order's number."),
+        orderDate: z.string().describe("Order date as YYYY-MM-DD."),
+        customer: z.object({
+          customerId: z.number(),
+          name: z.string(),
+          email: z.string(),
+        }),
+        items: z.array(
+          z.object({
+            productId: z.number(),
+            product: z.string(),
+            quantity: z.number(),
+            unitPrice: z.number().describe("Price copied from the product's list price."),
+            lineTotal: z.number().describe("quantity times unitPrice."),
+          }),
+        ),
+        total: z.number().describe("Sum of all line totals."),
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ orderDate, customerEmail, items }) => {
+      const gate = await callerOrDeny();
+      if (!gate.ok) return gate.result;
+
+      const seen = new Set<string>();
+      for (const item of items) {
+        const key = item.productName.toLowerCase();
+        if (seen.has(key)) {
+          return deny(
+            `Product "${item.productName}" is listed more than once. Combine the quantities into one line and try again.`,
+          ).result;
+        }
+        seen.add(key);
+      }
+
+      try {
+        const order = await forTenant(gate.caller, (client) =>
+          createOrder(client, gate.caller.orgId, { orderDate, customerEmail, items }),
+        );
+
+        const lines = [
+          `Created order #${order.orderId} for ${order.customer.name} <${order.customer.email}> on ${order.orderDate}:`,
+          ...order.items.map(
+            (item) =>
+              `- ${item.quantity} x ${item.product} @ ${item.unitPrice} = ${item.lineTotal}`,
+          ),
+          `Total: ${order.total}`,
+        ];
+
+        return {
+          content: [{ type: "text", text: lines.join("\n") }],
+          structuredContent: order,
+        };
+      } catch (error) {
+        if (error instanceof OrderInputError) {
+          return deny(error.message).result;
+        }
         return databaseError(error);
       }
     },
@@ -389,7 +693,7 @@ export function createServer(authInfo?: AuthInfo): McpServer {
       if (!gate.ok) return gate.result;
 
       try {
-        const comparison = await withNeon((client) =>
+        const comparison = await forTenant(gate.caller, (client) =>
           compareDesigns(client, gate.caller.orgId, question as QuestionName, limit),
         );
 

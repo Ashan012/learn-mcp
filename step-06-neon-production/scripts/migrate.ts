@@ -45,6 +45,10 @@ async function main(): Promise<void> {
 
       const sql = readFileSync(join(MIGRATIONS_DIR, file), "utf8");
       console.log(`Applying ${file}...`);
+      // Schema changes need no company set. Row-level security is forced on
+      // every business table, so a migration that reads or writes business
+      // rows must set the company for its transaction first, the same way the
+      // app does: SELECT set_config('app.tenant_id', $1, true).
       await client.query("BEGIN");
       try {
         await client.query(sql);

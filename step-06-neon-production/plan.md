@@ -212,11 +212,11 @@ Run the migrations against the production branch, deploy, and give me prompts to
 
 - [x] Window 1 — Copy step-05 code
 - [x] Window 2 — Plan mode
-- [ ] Window 3 — Neon branches + connector role
-- [ ] Window 4 — Hyperdrive + caching off
-- [ ] Window 5 — list_orders + get_sales_summary
-- [ ] Window 6 — create_order
-- [ ] Window 7 — RLS policies + forTenant
-- [ ] Window 8 — RLS gaps (19.10)
-- [ ] Window 9 — Data matrix + planted bugs + query check
+- [x] Window 3 — Neon branches + connector role
+- [x] Window 4 — Hyperdrive + caching off
+- [x] Window 5 — list_orders + get_sales_summary
+- [x] Window 6 — create_order
+- [x] Window 7 — RLS policies + forTenant
+- [x] Window 8 — RLS gaps (19.10)
+- [x] Window 9 — Data matrix + planted bugs + query check
 - [ ] Window 10 — Deploy, Claude/ChatGPT test, NOTES.md, tag, submit

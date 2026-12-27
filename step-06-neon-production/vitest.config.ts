@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig, type Plugin } from "vitest/config";
@@ -22,11 +22,25 @@ function pgRequireExtensions(): Plugin {
   };
 }
 
+// Tests connect to Neon as the owner role to set up companies and check the
+// catalog. That string is never a Worker binding, so the test runtime gets it
+// here from .dev.vars (or the shell), not from cloudflare.config.ts.
+function devVars(): Record<string, string> {
+  if (!existsSync(".dev.vars")) return {};
+  const values: Record<string, string> = {};
+  for (const line of readFileSync(".dev.vars", "utf8").split(/\r?\n/)) {
+    const match = line.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
+    if (match) values[match[1]!] = match[2]!;
+  }
+  return values;
+}
+
 export default defineConfig(async () => {
   // The auth schema is a real D1 migration, so tests start from the same
   // tables the deployed Worker has. The array is handed to the test runtime
   // as a binding and applied once in test/apply-migrations.ts.
   const migrations = await readD1Migrations("./migrations");
+  const databaseUrl = process.env.DATABASE_URL ?? devVars().DATABASE_URL;
 
   return {
     // pg calls require('crypto') and friends; the Workers runtime provides
@@ -53,13 +67,16 @@ export default defineConfig(async () => {
       pgRequireExtensions(),
       cloudflareTest({
         config: true,
-        miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
+        miniflare: { bindings: { TEST_MIGRATIONS: migrations, DATABASE_URL: databaseUrl } },
       }),
     ],
     test: {
       // The first request builds the Worker bundle in a cold runtime, which can
       // take longer than the 5s default and arrives as a timeout, not an error.
       testTimeout: 15_000,
+      // beforeAll hooks create their test companies in Neon over the network,
+      // which also exceeds the 10s default hook timeout on a cold start.
+      hookTimeout: 60_000,
       setupFiles: ["./test/apply-migrations.ts"],
     },
   };

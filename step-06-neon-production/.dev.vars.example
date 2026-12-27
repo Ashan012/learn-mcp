@@ -3,5 +3,7 @@
 #   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 BETTER_AUTH_SECRET=replace-with-a-random-32-byte-base64-secret
 BETTER_AUTH_URL=http://localhost:8788
-# Neon Postgres connection string for the step-06 branch's dev branch.
+# Owner-role connection string for the step-06-dev branch. Migrations, seed and
+# tests use it; the Worker itself reaches Neon only through the HYPERDRIVE
+# binding from .env (locally) or the Hyperdrive config (deployed).
 DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require

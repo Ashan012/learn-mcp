@@ -12,7 +12,7 @@ Live MCP URL: https://learn-mcp-step-05.helloo01.workers.dev/mcp
 - 
 ## Practice questions
 
-Practice: (apne pandrah jawab is line par likhein, jaise `1 C, 2 A, 3 D, 4 B, 5 A, 6 C, 7 B, 8 D, 9 A, 10 C, 11 D, 12 C, 13 A, 14 B, 15 A`)
+`1 C, 2 A, 3 D, 4 B, 5 A, 6 C, 7 B, 8 D, 9 A, 10 C, 11 D, 12 C, 13 A, 14 B, 15 A`)
 
 ## Reflection
 
