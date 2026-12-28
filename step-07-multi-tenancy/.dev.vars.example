@@ -1,0 +1,16 @@
+# Copy this file to .dev.vars and fill in real values. Never commit .dev.vars.
+# Generate the secret with:
+#   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+BETTER_AUTH_SECRET=replace-with-a-random-32-byte-base64-secret
+BETTER_AUTH_URL=http://localhost:8788
+# Owner-role connection string for the step-07-dev branch. Migrations, seed and
+# tests use it; the Worker itself reaches Neon only through the HYPERDRIVE
+# binding from .env (locally) or the Hyperdrive config (deployed).
+DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
+# Owner-role connection string for the enterprise-tier dedicated database.
+# Tests use it to seed and clean up the dedicated company.
+ENTERPRISE_DATABASE_URL=postgresql://user:password@enterprise-host/dbname?sslmode=require
+# Owner-role connection strings for every dedicated tenant database, separated
+# by commas. `npm run db:migrate:all` runs the migrations on DATABASE_URL and
+# on each of these.
+ENTERPRISE_DATABASE_URLS=postgresql://user:password@enterprise-host/dbname?sslmode=require
