@@ -1,0 +1,82 @@
+{
+  "model": "@cf/baai/bge-m3",
+  "description": "Twelve retrieval questions, six per sample company: five the policies answer and one they do not. Each answerable question expects a document and line in the top three; an off-topic question expects an abstention. The eval fails when found-in-top-three or correct abstentions drop below require.",
+  "require": {
+    "foundInTopThree": 10,
+    "abstainedCorrectly": 2
+  },
+  "questions": [
+    {
+      "id": 1,
+      "orgId": "demo",
+      "question": "How much discount can a new customer get on their first order?",
+      "expect": { "documentId": "discounts", "line": 2 }
+    },
+    {
+      "id": 2,
+      "orgId": "demo",
+      "question": "What is the standard discount for orders over 50,000?",
+      "expect": { "documentId": "discounts", "line": 1 }
+    },
+    {
+      "id": 3,
+      "orgId": "demo",
+      "question": "Within how many days must an unopened item be returned?",
+      "expect": { "documentId": "returns", "line": 1 }
+    },
+    {
+      "id": 4,
+      "orgId": "demo",
+      "question": "How quickly are refunds issued to the original payment method?",
+      "expect": { "documentId": "returns", "line": 4 }
+    },
+    {
+      "id": 5,
+      "orgId": "demo",
+      "question": "What late payment fee applies to an unpaid invoice?",
+      "expect": { "documentId": "credit-terms", "line": 2 }
+    },
+    {
+      "id": 6,
+      "orgId": "demo",
+      "question": "What is the warehouse holiday schedule for December?",
+      "expect": "abstain"
+    },
+    {
+      "id": 7,
+      "orgId": "acme",
+      "question": "How much discount can a new customer get on their first order?",
+      "expect": { "documentId": "discounts", "line": 2 }
+    },
+    {
+      "id": 8,
+      "orgId": "acme",
+      "question": "What is the standard discount for orders over 50,000?",
+      "expect": { "documentId": "discounts", "line": 1 }
+    },
+    {
+      "id": 9,
+      "orgId": "acme",
+      "question": "How many days are credit invoices payable?",
+      "expect": { "documentId": "credit-terms", "line": 1 }
+    },
+    {
+      "id": 10,
+      "orgId": "acme",
+      "question": "What late payment fee applies to an unpaid invoice?",
+      "expect": { "documentId": "credit-terms", "line": 2 }
+    },
+    {
+      "id": 11,
+      "orgId": "acme",
+      "question": "What is the limit on new credit accounts?",
+      "expect": { "documentId": "credit-terms", "line": 3 }
+    },
+    {
+      "id": 12,
+      "orgId": "acme",
+      "question": "Does the company offer free installation of solar panels?",
+      "expect": "abstain"
+    }
+  ]
+}
